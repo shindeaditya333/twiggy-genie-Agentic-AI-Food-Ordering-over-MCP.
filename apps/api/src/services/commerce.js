@@ -10,6 +10,7 @@ import {
 } from '@twiggy/shared';
 import { env } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
+import { getRequestAuthContext } from '../middleware/auth.js';
 import { orderEventBus } from './events.js';
 import {
   CommerceGuardrailError,
@@ -20,7 +21,55 @@ import {
   validateDishForUser,
 } from './security.js';
 
+const CATALOG_CACHE_TTL_MS = 5 * 60 * 1000;
+let catalogCache = null;
+let catalogCacheExpiresAt = 0;
+let catalogLoadPromise = null;
+
+export async function getCatalogData() {
+  const bypassCache = process.env.NODE_ENV === 'test';
+  const now = Date.now();
+  if (!bypassCache && catalogCache && now < catalogCacheExpiresAt) {
+    return catalogCache;
+  }
+  if (!bypassCache && catalogLoadPromise) {
+    return catalogLoadPromise;
+  }
+
+  const loader = prisma.restaurant
+    .findMany({
+      include: { dishes: { orderBy: { id: 'asc' } } },
+      orderBy: { rating: 'desc' },
+    })
+    .then((restaurants) => {
+      const byId = new Map();
+      for (const r of restaurants) {
+        byId.set(r.id, r);
+      }
+      const next = { restaurants, byId };
+      if (!bypassCache) {
+        catalogCache = next;
+        catalogCacheExpiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
+      }
+      return next;
+    })
+    .finally(() => {
+      if (catalogLoadPromise === loader) {
+        catalogLoadPromise = null;
+      }
+    });
+
+  if (!bypassCache) {
+    catalogLoadPromise = loader;
+  }
+  return loader;
+}
+
 export async function getUserWithProfile(userId) {
+  const ctx = getRequestAuthContext();
+  if (ctx && ctx.userId === userId && ctx.userRecord && ctx.userRecord.profile) {
+    return { user: ctx.userRecord, profile: ctx.userRecord.profile };
+  }
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: { profile: true },
@@ -46,17 +95,16 @@ export async function searchRestaurants(userId, input) {
   const openOnly = input.open_only ?? true;
   const limit = Math.min(50, Math.max(1, input.limit ?? 15));
 
-  const restaurants = await prisma.restaurant.findMany({
-    where: {
-      ...(effectiveCity ? { city: { equals: effectiveCity, mode: 'insensitive' } } : {}),
-      ...(input.cuisine ? { cuisine: { contains: input.cuisine, mode: 'insensitive' } } : {}),
-      ...(input.min_rating !== undefined ? { rating: { gte: input.min_rating } } : {}),
-      ...(openOnly ? { isOpen: true } : {}),
-    },
-    include: {
-      dishes: true,
-    },
-    orderBy: { rating: 'desc' },
+  const { restaurants: allRestaurants } = await getCatalogData();
+  const effectiveCityLower = effectiveCity?.toLowerCase();
+  const cuisineLower = input.cuisine?.trim().toLowerCase();
+
+  const restaurants = allRestaurants.filter((r) => {
+    if (effectiveCityLower && r.city.toLowerCase() !== effectiveCityLower) return false;
+    if (cuisineLower && !r.cuisine.toLowerCase().includes(cuisineLower)) return false;
+    if (input.min_rating !== undefined && r.rating < input.min_rating) return false;
+    if (openOnly && !r.isOpen) return false;
+    return true;
   });
 
   const q = input.query?.trim().toLowerCase();
@@ -148,10 +196,8 @@ export async function searchRestaurants(userId, input) {
 
 export async function getMenu(userId, input) {
   const { profile } = await getUserWithProfile(userId);
-  const restaurant = await prisma.restaurant.findUnique({
-    where: { id: input.restaurant_id },
-    include: { dishes: { orderBy: { id: 'asc' } } },
-  });
+  const { byId } = await getCatalogData();
+  const restaurant = byId.get(input.restaurant_id);
 
   if (!restaurant) {
     throw new CommerceGuardrailError(
@@ -228,29 +274,7 @@ export async function getMenu(userId, input) {
   };
 }
 
-export async function viewCart(userId) {
-  const { profile } = await getUserWithProfile(userId);
-  let cart = await prisma.cart.findUnique({
-    where: { userId },
-    include: {
-      restaurant: true,
-      items: {
-        include: { dish: true },
-        orderBy: { dishId: 'asc' },
-      },
-    },
-  });
-
-  if (!cart) {
-    cart = await prisma.cart.create({
-      data: { userId },
-      include: {
-        restaurant: true,
-        items: { include: { dish: true } },
-      },
-    });
-  }
-
+export function formatCartResponse(cart, profile) {
   const items = cart.items.map((item) => {
     const lineTotal = item.dish.price * item.quantity;
     return {
@@ -309,6 +333,32 @@ export async function viewCart(userId) {
       profile.defaultBudget !== null ? total <= profile.defaultBudget : true,
     defaultBudget: profile.defaultBudget,
   };
+}
+
+export async function viewCart(userId) {
+  const { profile } = await getUserWithProfile(userId);
+  let cart = await prisma.cart.findUnique({
+    where: { userId },
+    include: {
+      restaurant: true,
+      items: {
+        include: { dish: true },
+        orderBy: { dishId: 'asc' },
+      },
+    },
+  });
+
+  if (!cart) {
+    cart = await prisma.cart.create({
+      data: { userId },
+      include: {
+        restaurant: true,
+        items: { include: { dish: true } },
+      },
+    });
+  }
+
+  return formatCartResponse(cart, profile);
 }
 
 export async function addToCart(userId, input) {

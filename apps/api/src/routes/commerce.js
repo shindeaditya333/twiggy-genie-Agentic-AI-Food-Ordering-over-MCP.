@@ -14,12 +14,13 @@ import {
   normalizeDiet,
 } from '@twiggy/shared';
 import { prisma } from '../db/prisma.js';
-import { authenticateBearer, requireAuth } from '../middleware/auth.js';
+import { authenticateBearer, requireAuth, runWithAuthContext } from '../middleware/auth.js';
 import {
   addToCart,
   advanceOrderStatus,
   cancelOrder,
   clearCart,
+  getCatalogData,
   getMenu,
   listUserOrders,
   placeOrder,
@@ -35,11 +36,10 @@ export const commerceRouter = Router();
 
 commerceRouter.get('/restaurants', async (req, res, next) => {
   try {
-    let authUserId = null;
+    let auth = null;
     if (req.headers.authorization) {
       try {
-        const auth = await authenticateBearer(req.headers.authorization);
-        authUserId = auth.userId;
+        auth = await authenticateBearer(req.headers.authorization);
       } catch {
         res.status(401).json({ error: 'UNAUTHORIZED', message: 'Invalid Bearer token' });
         return;
@@ -63,8 +63,8 @@ commerceRouter.get('/restaurants', async (req, res, next) => {
       return;
     }
 
-    if (authUserId) {
-      const result = await searchRestaurants(authUserId, parsed.data);
+    if (auth) {
+      const result = await runWithAuthContext(auth, () => searchRestaurants(auth.userId, parsed.data));
       res.json(result);
       return;
     }
@@ -77,17 +77,15 @@ commerceRouter.get('/restaurants', async (req, res, next) => {
         ? normalizeAllergens(req.query.allergens.split(','))
         : [];
 
-    const restaurants = await prisma.restaurant.findMany({
-      where: {
-        ...(city ? { city: { equals: city, mode: 'insensitive' } } : {}),
-        ...(parsed.data.cuisine
-          ? { cuisine: { contains: parsed.data.cuisine, mode: 'insensitive' } }
-          : {}),
-        ...(parsed.data.min_rating !== undefined ? { rating: { gte: parsed.data.min_rating } } : {}),
-        ...(parsed.data.open_only ? { isOpen: true } : {}),
-      },
-      include: { dishes: true },
-      orderBy: { rating: 'desc' },
+    const { restaurants: allRestaurants } = await getCatalogData();
+    const cityLower = city?.toLowerCase();
+    const cuisineLower = parsed.data.cuisine?.trim().toLowerCase();
+    const restaurants = allRestaurants.filter((r) => {
+      if (cityLower && r.city.toLowerCase() !== cityLower) return false;
+      if (cuisineLower && !r.cuisine.toLowerCase().includes(cuisineLower)) return false;
+      if (parsed.data.min_rating !== undefined && r.rating < parsed.data.min_rating) return false;
+      if (parsed.data.open_only && !r.isOpen) return false;
+      return true;
     });
 
     const q = parsed.data.query?.trim().toLowerCase();
@@ -158,11 +156,10 @@ commerceRouter.get('/restaurants', async (req, res, next) => {
 
 commerceRouter.get('/restaurants/:id/menu', async (req, res, next) => {
   try {
-    let authUserId = null;
+    let auth = null;
     if (req.headers.authorization) {
       try {
-        const auth = await authenticateBearer(req.headers.authorization);
-        authUserId = auth.userId;
+        auth = await authenticateBearer(req.headers.authorization);
       } catch {
         res.status(401).json({ error: 'UNAUTHORIZED', message: 'Invalid Bearer token' });
         return;
@@ -183,16 +180,14 @@ commerceRouter.get('/restaurants/:id/menu', async (req, res, next) => {
       return;
     }
 
-    if (authUserId) {
-      const menu = await getMenu(authUserId, parsed.data);
+    if (auth) {
+      const menu = await runWithAuthContext(auth, () => getMenu(auth.userId, parsed.data));
       res.json(menu);
       return;
     }
 
-    const restaurant = await prisma.restaurant.findUnique({
-      where: { id: req.params.id },
-      include: { dishes: { orderBy: { id: 'asc' } } },
-    });
+    const { byId } = await getCatalogData();
+    const restaurant = byId.get(req.params.id);
     if (!restaurant) {
       res.status(404).json({ error: 'RESTAURANT_NOT_FOUND', message: 'Restaurant not found' });
       return;

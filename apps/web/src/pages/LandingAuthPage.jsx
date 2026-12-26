@@ -35,7 +35,7 @@ export function LandingAuthPage() {
           method: 'POST',
           body: JSON.stringify({ email, password }),
         });
-        await loginWithToken(res.token);
+        await loginWithToken(res.token, { user: res.user, cart: res.cart });
       } else if (mode === 'signup') {
         const res = await apiFetch('/api/auth/signup', {
           method: 'POST',
@@ -49,7 +49,7 @@ export function LandingAuthPage() {
             defaultBudget: budget ? Number(budget) : null,
           }),
         });
-        await loginWithToken(res.token);
+        await loginWithToken(res.token, { user: res.user, cart: res.cart });
       } else {
         const res = await apiFetch('/api/eval/token', {
           method: 'POST',
@@ -77,7 +77,7 @@ export function LandingAuthPage() {
         method: 'POST',
         body: JSON.stringify({ email: 'demo@twiggy.app', password: 'TwiggyDemo123!' }),
       });
-      await loginWithToken(res.token);
+      await loginWithToken(res.token, { user: res.user, cart: res.cart });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Demo login failed');
     } finally {

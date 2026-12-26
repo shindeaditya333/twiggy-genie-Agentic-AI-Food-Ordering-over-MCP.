@@ -11,7 +11,11 @@ import {
 } from '@twiggy/shared';
 import { prisma } from '../db/prisma.js';
 import { requireAuth, signAuthToken } from '../middleware/auth.js';
-import { createEvalUserWithToken } from '../services/commerce.js';
+import {
+  createEvalUserWithToken,
+  formatCartResponse,
+  getUserWithProfile,
+} from '../services/commerce.js';
 
 export const authRouter = Router();
 
@@ -80,11 +84,20 @@ authRouter.post('/auth/signup', async (req, res, next) => {
         },
         cart: { create: {} },
       },
-      include: { profile: true },
+      include: {
+        profile: true,
+        cart: {
+          include: {
+            restaurant: true,
+            items: { include: { dish: true }, orderBy: { dishId: 'asc' } },
+          },
+        },
+      },
     });
 
     const token = signAuthToken({ sub: user.id, email: user.email, isEvalUser: false });
-    res.status(201).json({ token, user: formatUserResponse(user) });
+    const cart = user.cart && user.profile ? formatCartResponse(user.cart, user.profile) : null;
+    res.status(201).json({ token, user: formatUserResponse(user), cart });
   } catch (err) {
     next(err);
   }
@@ -101,7 +114,15 @@ authRouter.post('/auth/login', async (req, res, next) => {
     const email = parsed.data.email.trim().toLowerCase();
     const user = await prisma.user.findUnique({
       where: { email },
-      include: { profile: true },
+      include: {
+        profile: true,
+        cart: {
+          include: {
+            restaurant: true,
+            items: { include: { dish: true }, orderBy: { dishId: 'asc' } },
+          },
+        },
+      },
     });
 
     if (!user || user.isEvalUser) {
@@ -116,7 +137,8 @@ authRouter.post('/auth/login', async (req, res, next) => {
     }
 
     const token = signAuthToken({ sub: user.id, email: user.email, isEvalUser: false });
-    res.json({ token, user: formatUserResponse(user) });
+    const cart = user.cart && user.profile ? formatCartResponse(user.cart, user.profile) : null;
+    res.json({ token, user: formatUserResponse(user), cart });
   } catch (err) {
     next(err);
   }
@@ -124,14 +146,7 @@ authRouter.post('/auth/login', async (req, res, next) => {
 
 authRouter.get('/profile', requireAuth, async (req, res, next) => {
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: req.userId },
-      include: { profile: true },
-    });
-    if (!user) {
-      res.status(404).json({ error: 'NOT_FOUND', message: 'User not found' });
-      return;
-    }
+    const { user } = await getUserWithProfile(req.userId);
     res.json(formatUserResponse(user));
   } catch (err) {
     next(err);
@@ -147,17 +162,10 @@ authRouter.put('/profile', requireAuth, async (req, res, next) => {
     }
 
     const { name, diet, allergens, address, city, defaultBudget, spicePreference } = parsed.data;
-    const existing = await prisma.user.findUnique({
-      where: { id: req.userId },
-      include: { profile: true },
-    });
-    if (!existing || !existing.profile) {
-      res.status(404).json({ error: 'NOT_FOUND', message: 'Profile not found' });
-      return;
-    }
+    const { profile: existingProfile } = await getUserWithProfile(req.userId);
 
-    const nextCity = city ? normalizeCity(city) : existing.profile.city;
-    const coords = city ? getCityCoordinates(nextCity) : { lat: existing.profile.lat, lng: existing.profile.lng };
+    const nextCity = city ? normalizeCity(city) : existingProfile.city;
+    const coords = city ? getCityCoordinates(nextCity) : { lat: existingProfile.lat, lng: existingProfile.lng };
 
     const updated = await prisma.user.update({
       where: { id: req.userId },

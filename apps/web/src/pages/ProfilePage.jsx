@@ -7,7 +7,7 @@ const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
 const ALLERGENS = ['peanut', 'tree_nut', 'dairy', 'egg', 'gluten', 'soy', 'shellfish'];
 
 export function ProfilePage() {
-  const { user, token, refreshProfile, refreshCart } = useAuth();
+  const { user, token, setUserDirect, refreshCart } = useAuth();
   const [name, setName] = useState(user?.name ?? '');
   const [diet, setDiet] = useState(user?.profile.diet ?? 'veg');
   const [allergens, setAllergens] = useState(user?.profile.allergens ?? []);
@@ -50,7 +50,7 @@ export function ProfilePage() {
     setSaving(true);
     setMessage(null);
     try {
-      await apiFetch(
+      const updatedUser = await apiFetch(
         '/api/profile',
         {
           method: 'PUT',
@@ -66,7 +66,8 @@ export function ProfilePage() {
         },
         token
       );
-      await Promise.all([refreshProfile(), refreshCart()]);
+      setUserDirect(updatedUser);
+      void refreshCart();
       setMessage('Profile & dietary guardrails updated.');
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Failed to update profile');

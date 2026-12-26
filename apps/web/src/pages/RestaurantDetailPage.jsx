@@ -7,27 +7,42 @@ import { DietBadge, SpiceIndicator } from '../components/DietBadge';
 
 export function RestaurantDetailPage() {
   const { id } = useParams();
-  const { token, setCartDirect } = useAuth();
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { token, setCartDirect, getCachedPageData, setCachedPageData } = useAuth();
+  const [showIncompatible, setShowIncompatible] = useState(true);
+  const cacheKey = `menu:${id ?? ''}:${showIncompatible}`;
+  const cachedMenu = getCachedPageData(cacheKey);
+  const [data, setData] = useState(cachedMenu ?? null);
+  const [loading, setLoading] = useState(!cachedMenu);
   const [error, setError] = useState(null);
   const [actionMsg, setActionMsg] = useState(null);
   const [addingId, setAddingId] = useState(null);
-  const [showIncompatible, setShowIncompatible] = useState(true);
 
   useEffect(() => {
     if (!id) return;
-    setLoading(true);
+    const cached = getCachedPageData(cacheKey);
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     apiFetch(
       `/api/restaurants/${id}/menu?include_incompatible=${showIncompatible}`,
       {},
       token
     )
-      .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load menu'))
+      .then((res) => {
+        setData(res);
+        setCachedPageData(cacheKey, res);
+      })
+      .catch((err) => {
+        if (!cached) {
+          setError(err instanceof Error ? err.message : 'Failed to load menu');
+        }
+      })
       .finally(() => setLoading(false));
-  }, [id, token, showIncompatible]);
+  }, [id, token, showIncompatible, cacheKey, getCachedPageData, setCachedPageData]);
 
   async function handleAdd(dishId, clearExisting = false) {
     if (!token) return;

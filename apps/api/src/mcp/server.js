@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
-import { authenticateBearer } from '../middleware/auth.js';
+import { authenticateBearer, runWithAuthContext } from '../middleware/auth.js';
 import { CommerceGuardrailError } from '../services/security.js';
 import { MCP_TOOLS, executeMcpToolByName } from './tools.js';
 
@@ -95,22 +95,73 @@ export async function handleMcpRequest(req, res) {
   const sessionId = typeof sessionIdHeader === 'string' ? sessionIdHeader : undefined;
 
   try {
-    if (sessionId) {
-      const existing = sessions.get(sessionId);
-      if (existing) {
-        if (existing.userId !== auth.userId) {
-          res.status(403).json({
-            jsonrpc: '2.0',
-            error: { code: -32003, message: 'Forbidden: MCP session belongs to another user' },
-            id: null,
-          });
+    await runWithAuthContext(auth, async () => {
+      if (sessionId) {
+        const existing = sessions.get(sessionId);
+        if (existing) {
+          if (existing.userId !== auth.userId) {
+            res.status(403).json({
+              jsonrpc: '2.0',
+              error: { code: -32003, message: 'Forbidden: MCP session belongs to another user' },
+              id: null,
+            });
+            return;
+          }
+          await existing.transport.handleRequest(req, res, req.body);
           return;
         }
-        await existing.transport.handleRequest(req, res, req.body);
+
+        if (process.env.VERCEL && req.method === 'POST') {
+          const server = createTwiggyMcpServer();
+          const transport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: undefined,
+          });
+          res.on('close', () => {
+            void transport.close();
+            void server.close();
+          });
+          await server.connect(transport);
+          await transport.handleRequest(req, res, req.body);
+          return;
+        }
+
+        res.status(404).json({
+          jsonrpc: '2.0',
+          error: { code: -32001, message: 'MCP session not found' },
+          id: null,
+        });
         return;
       }
 
-      if (process.env.VERCEL && req.method === 'POST') {
+      if (req.method === 'POST' && isInitializeRequest(req.body)) {
+        const server = createTwiggyMcpServer();
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: () => crypto.randomUUID(),
+          onsessioninitialized: (newSessionId) => {
+            sessions.set(newSessionId, {
+              userId: auth.userId,
+              server,
+              transport,
+              createdAt: Date.now(),
+            });
+          },
+          onsessionclosed: (closedSessionId) => {
+            sessions.delete(closedSessionId);
+          },
+        });
+
+        transport.onclose = () => {
+          if (transport.sessionId) {
+            sessions.delete(transport.sessionId);
+          }
+        };
+
+        await server.connect(transport);
+        await transport.handleRequest(req, res, req.body);
+        return;
+      }
+
+      if (req.method === 'POST') {
         const server = createTwiggyMcpServer();
         const transport = new StreamableHTTPServerTransport({
           sessionIdGenerator: undefined,
@@ -124,60 +175,11 @@ export async function handleMcpRequest(req, res) {
         return;
       }
 
-      res.status(404).json({
+      res.status(400).json({
         jsonrpc: '2.0',
-        error: { code: -32001, message: 'MCP session not found' },
+        error: { code: -32000, message: 'Bad Request: Missing mcp-session-id header' },
         id: null,
       });
-      return;
-    }
-
-    if (req.method === 'POST' && isInitializeRequest(req.body)) {
-      const server = createTwiggyMcpServer();
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: () => crypto.randomUUID(),
-        onsessioninitialized: (newSessionId) => {
-          sessions.set(newSessionId, {
-            userId: auth.userId,
-            server,
-            transport,
-            createdAt: Date.now(),
-          });
-        },
-        onsessionclosed: (closedSessionId) => {
-          sessions.delete(closedSessionId);
-        },
-      });
-
-      transport.onclose = () => {
-        if (transport.sessionId) {
-          sessions.delete(transport.sessionId);
-        }
-      };
-
-      await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
-      return;
-    }
-
-    if (req.method === 'POST') {
-      const server = createTwiggyMcpServer();
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-      });
-      res.on('close', () => {
-        void transport.close();
-        void server.close();
-      });
-      await server.connect(transport);
-      await transport.handleRequest(req, res, req.body);
-      return;
-    }
-
-    res.status(400).json({
-      jsonrpc: '2.0',
-      error: { code: -32000, message: 'Bad Request: Missing mcp-session-id header' },
-      id: null,
     });
   } catch (err) {
     console.error('[MCP] Request handling error:', err);

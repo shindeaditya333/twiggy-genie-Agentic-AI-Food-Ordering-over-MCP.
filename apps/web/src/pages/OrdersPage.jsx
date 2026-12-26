@@ -13,12 +13,13 @@ const LIFECYCLE_STEPS = [
 ];
 
 export function OrdersPage() {
-  const { token } = useAuth();
+  const { token, getCachedPageData, setCachedPageData } = useAuth();
   const [searchParams] = useSearchParams();
   const highlightedOrderId = searchParams.get('placed');
 
-  const [orders, setOrders] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const cachedOrders = getCachedPageData('orders');
+  const [orders, setOrders] = useState(cachedOrders ?? []);
+  const [loading, setLoading] = useState(!cachedOrders);
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
@@ -27,8 +28,11 @@ export function OrdersPage() {
     try {
       const data = await apiFetch('/api/orders', {}, token);
       setOrders(data.orders);
+      setCachedPageData('orders', data.orders);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load orders');
+      if (!getCachedPageData('orders')) {
+        setError(err instanceof Error ? err.message : 'Failed to load orders');
+      }
     } finally {
       setLoading(false);
     }
@@ -62,7 +66,11 @@ export function OrdersPage() {
         { method: 'POST', body: JSON.stringify({}) },
         token
       );
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      setOrders((prev) => {
+        const next = prev.map((o) => (o.id === orderId ? updated : o));
+        setCachedPageData('orders', next);
+        return next;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to advance status');
     } finally {
@@ -80,7 +88,11 @@ export function OrdersPage() {
         { method: 'POST', body: JSON.stringify({ reason: 'Cancelled from Orders dashboard' }) },
         token
       );
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
+      setOrders((prev) => {
+        const next = prev.map((o) => (o.id === orderId ? updated : o));
+        setCachedPageData('orders', next);
+        return next;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to cancel order');
     } finally {

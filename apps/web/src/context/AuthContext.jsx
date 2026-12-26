@@ -22,8 +22,24 @@ export function AuthProvider({ children }) {
   const [chatStatusLabel, setChatStatusLabel] = useState(null);
   const [chatError, setChatError] = useState(null);
   const loadedUserConvRef = useRef(null);
+  const skipTokenEffectRef = useRef(null);
+  const pageCacheRef = useRef(new Map());
 
-  const restoreLatestConversation = useCallback(async (activeToken, userId) => {
+  const getCachedPageData = useCallback((key) => pageCacheRef.current.get(key), []);
+  const setCachedPageData = useCallback((key, value) => {
+    pageCacheRef.current.set(key, value);
+  }, []);
+  const invalidatePageCache = useCallback((prefix) => {
+    if (!prefix) {
+      pageCacheRef.current.clear();
+      return;
+    }
+    for (const k of pageCacheRef.current.keys()) {
+      if (k.startsWith(prefix)) pageCacheRef.current.delete(k);
+    }
+  }, []);
+
+  const restoreLatestConversation = useCallback(async (activeToken, userId, isEvalUser = false) => {
     if (!activeToken || !userId || loadedUserConvRef.current === userId) return;
     loadedUserConvRef.current = userId;
     try {
@@ -36,6 +52,7 @@ export function AuthProvider({ children }) {
 
       let targetId = savedConvId;
       if (!targetId) {
+        if (isEvalUser) return;
         const listRes = await apiFetch('/api/conversations', {}, activeToken);
         targetId = listRes.conversations?.[0]?.id;
       }
@@ -71,6 +88,12 @@ export function AuthProvider({ children }) {
     setUser(profile);
   }, [token]);
 
+  const setUserDirect = useCallback((nextUser) => {
+    setUser(nextUser);
+    invalidatePageCache('restaurants:');
+    invalidatePageCache('menu:');
+  }, [invalidatePageCache]);
+
   const refreshCart = useCallback(async (overrideToken) => {
     const activeToken = overrideToken ?? token;
     if (!activeToken) {
@@ -82,13 +105,28 @@ export function AuthProvider({ children }) {
   }, [token]);
 
   const loginWithToken = useCallback(
-    async (newToken) => {
+    async (newToken, initialData = {}) => {
       sessionStorage.setItem(TOKEN_STORAGE_KEY, newToken);
       loadedUserConvRef.current = null;
+      skipTokenEffectRef.current = newToken;
+      pageCacheRef.current.clear();
       setChatMessages([]);
       setConversationId(undefined);
       setChatError(null);
       setToken(newToken);
+
+      if (initialData.user) {
+        setUser(initialData.user);
+        if (initialData.cart !== undefined) {
+          setCart(initialData.cart);
+        } else {
+          void apiFetch('/api/cart', {}, newToken).then(setCart).catch(() => {});
+        }
+        setLoading(false);
+        void restoreLatestConversation(newToken, initialData.user.id, initialData.user.isEvalUser);
+        return;
+      }
+
       setLoading(true);
       try {
         const [profile, nextCart] = await Promise.all([
@@ -97,7 +135,8 @@ export function AuthProvider({ children }) {
         ]);
         setUser(profile);
         setCart(nextCart);
-        await restoreLatestConversation(newToken, profile.id);
+        setLoading(false);
+        void restoreLatestConversation(newToken, profile.id, profile.isEvalUser);
       } finally {
         setLoading(false);
       }
@@ -109,6 +148,8 @@ export function AuthProvider({ children }) {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     loadedUserConvRef.current = null;
+    skipTokenEffectRef.current = null;
+    pageCacheRef.current.clear();
     setToken(null);
     setUser(null);
     setCart(null);
@@ -235,6 +276,10 @@ export function AuthProvider({ children }) {
       setLoading(false);
       return;
     }
+    if (skipTokenEffectRef.current === token) {
+      skipTokenEffectRef.current = null;
+      return;
+    }
     let cancelled = false;
     (async () => {
       try {
@@ -245,7 +290,8 @@ export function AuthProvider({ children }) {
         if (!cancelled) {
           setUser(profile);
           setCart(nextCart);
-          await restoreLatestConversation(token, profile.id);
+          setLoading(false);
+          void restoreLatestConversation(token, profile.id, profile.isEvalUser);
         }
       } catch {
         if (!cancelled) {
@@ -253,9 +299,8 @@ export function AuthProvider({ children }) {
           setToken(null);
           setUser(null);
           setCart(null);
+          setLoading(false);
         }
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
@@ -273,8 +318,12 @@ export function AuthProvider({ children }) {
         loginWithToken,
         logout,
         refreshProfile: () => refreshProfile(),
+        setUserDirect,
         refreshCart: () => refreshCart(),
         setCartDirect: setCart,
+        getCachedPageData,
+        setCachedPageData,
+        invalidatePageCache,
         chatMessages,
         conversationId,
         chatSending,

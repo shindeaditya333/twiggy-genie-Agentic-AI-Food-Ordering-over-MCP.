@@ -9,41 +9,53 @@ const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
 const CUISINES = ['All', 'South Indian', 'North Indian', 'Biryani', 'Chinese', 'Street Food', 'Desserts', 'Healthy', 'Seafood'];
 
 export function DiscoverPage() {
-  const { token, user } = useAuth();
-  const [restaurants, setRestaurants] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  const [query, setQuery] = useState('');
+  const { token, user, getCachedPageData, setCachedPageData } = useAuth();
   const [city, setCity] = useState(user?.profile.city ?? 'Bengaluru');
   const [cuisine, setCuisine] = useState('All');
+  const [query, setQuery] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const [maxEta, setMaxEta] = useState('');
   const [minRating, setMinRating] = useState('');
   const [openOnly, setOpenOnly] = useState(true);
+
+  const initialCacheKey = `restaurants:city=${encodeURIComponent(user?.profile.city ?? 'Bengaluru')}&open_only=true&limit=30`;
+  const initialCached = getCachedPageData(initialCacheKey);
+  const [restaurants, setRestaurants] = useState(initialCached ?? []);
+  const [loading, setLoading] = useState(!initialCached);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
     if (user?.profile.city) setCity(user.profile.city);
   }, [user?.profile.city]);
 
   async function loadRestaurants() {
-    setLoading(true);
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('query', query.trim());
+    if (city) params.set('city', city);
+    if (cuisine !== 'All') params.set('cuisine', cuisine);
+    if (maxPrice) params.set('max_price', maxPrice);
+    if (maxEta) params.set('max_eta_minutes', maxEta);
+    if (minRating) params.set('min_rating', minRating);
+    params.set('open_only', String(openOnly));
+    params.set('limit', '30');
+
+    const cacheKey = `restaurants:${params.toString()}`;
+    const cached = getCachedPageData(cacheKey);
+    if (cached) {
+      setRestaurants(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
     try {
-      const params = new URLSearchParams();
-      if (query.trim()) params.set('query', query.trim());
-      if (city) params.set('city', city);
-      if (cuisine !== 'All') params.set('cuisine', cuisine);
-      if (maxPrice) params.set('max_price', maxPrice);
-      if (maxEta) params.set('max_eta_minutes', maxEta);
-      if (minRating) params.set('min_rating', minRating);
-      params.set('open_only', String(openOnly));
-      params.set('limit', '30');
-
       const data = await apiFetch(`/api/restaurants?${params.toString()}`, {}, token);
       setRestaurants(data.restaurants);
+      setCachedPageData(cacheKey, data.restaurants);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load restaurants');
+      if (!cached) {
+        setError(err instanceof Error ? err.message : 'Failed to load restaurants');
+      }
     } finally {
       setLoading(false);
     }

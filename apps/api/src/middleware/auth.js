@@ -1,6 +1,27 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
 import { prisma } from '../db/prisma.js';
+
+const authUserStore = new AsyncLocalStorage();
+
+export function getRequestAuthContext() {
+  return authUserStore.getStore() ?? null;
+}
+
+export function runWithAuthContext(auth, fn) {
+  return authUserStore.run(
+    { userId: auth.userId, userRecord: auth.userRecord ?? null },
+    fn
+  );
+}
+
+export function clearRequestAuthProfileCache() {
+  const store = authUserStore.getStore();
+  if (store) {
+    store.userRecord = null;
+  }
+}
 
 export function signAuthToken(payload) {
   return jwt.sign(payload, env.jwtSecret, {
@@ -37,7 +58,7 @@ export async function authenticateBearer(authHeader) {
   const payload = verifyAuthToken(token);
   const user = await prisma.user.findUnique({
     where: { id: payload.sub },
-    select: { id: true, email: true, isEvalUser: true },
+    include: { profile: true },
   });
   if (!user) {
     throw new Error('Authenticated user does not exist');
@@ -46,6 +67,7 @@ export async function authenticateBearer(authHeader) {
     userId: user.id,
     email: user.email,
     isEvalUser: user.isEvalUser,
+    userRecord: user,
   };
 }
 
@@ -57,7 +79,9 @@ export async function requireAuth(req, res, next) {
     req.userId = auth.userId;
     req.userEmail = auth.email;
     req.isEvalUser = auth.isEvalUser;
-    next();
+    authUserStore.run({ userId: auth.userId, userRecord: auth.userRecord }, () => {
+      next();
+    });
   } catch (err) {
     res.status(401).json({
       error: 'UNAUTHORIZED',
