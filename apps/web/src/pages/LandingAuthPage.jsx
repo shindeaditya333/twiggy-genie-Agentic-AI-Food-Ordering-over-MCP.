@@ -96,10 +96,7 @@ export function LandingAuthPage() {
 
           <h1 className="text-4xl font-extrabold tracking-tight text-zinc-950 sm:text-5xl">
             Order food from any AI assistant over{' '}
-            <span className="bg-gradient-to-r from-orange-600 to-rose-600 bg-clip-text text-transparent">
-              MCP
-            </span>
-            .
+            <span className="inline-block pr-0.5 text-orange-600">MCP</span>.
           </h1>
 
           <p className="max-w-xl text-base leading-relaxed text-zinc-600 sm:text-lg">
@@ -238,6 +235,12 @@ export function LandingAuthPage() {
                     />
                   </div>
                 </>
+              )}
+
+              {mode === 'eval' && (
+                <p className="rounded-xl border border-orange-100 bg-orange-50/70 px-3 py-2 text-xs text-zinc-700">
+                  Creates an instant temporary test user (via <code className="font-mono">/api/eval/token</code>) with no email/password needed—ideal for testing diet, allergen, budget, and MCP rules.
+                </p>
               )}
 
               {mode !== 'login' && (
