@@ -9,4 +9,5 @@ dataset_raw/
 eval-results/*.local.json
 prisma/dev/
 .prisma/
+.vercel/
 
