@@ -9,6 +9,7 @@
   "scripts": {
     "dev:api": "npm run dev --workspace=@twiggy/api",
     "dev:web": "npm run dev --workspace=@twiggy/web",
+    "start": "npm run start --workspace=@twiggy/api",
     "build": "npm run build --workspace=@twiggy/shared && npm run build --workspace=@twiggy/api && npm run build --workspace=@twiggy/web",
     "db:generate": "npm run db:generate --workspace=@twiggy/api",
     "db:migrate": "npm run db:migrate --workspace=@twiggy/api",

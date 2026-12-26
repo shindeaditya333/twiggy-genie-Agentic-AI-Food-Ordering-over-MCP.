@@ -2,6 +2,9 @@ import cors from 'cors';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { env } from './config/env.js';
 import { handleMcpRequest } from './mcp/server.js';
 import { authRouter } from './routes/auth.js';
@@ -64,6 +67,26 @@ export function createApp() {
   app.all('/mcp', (req, res) => {
     void handleMcpRequest(req, res);
   });
+
+  // Serve built React frontend from apps/web/dist when present (single-server unified mode)
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const webDistDir = path.resolve(__dirname, '../../web/dist');
+  const webIndexHtml = path.join(webDistDir, 'index.html');
+  if (fs.existsSync(webIndexHtml) && process.env.SERVE_WEB !== 'false') {
+    app.use(express.static(webDistDir));
+    app.use((req, res, next) => {
+      if (
+        req.method !== 'GET' ||
+        req.path.startsWith('/api') ||
+        req.path.startsWith('/mcp') ||
+        req.path === '/health'
+      ) {
+        next();
+        return;
+      }
+      res.sendFile(webIndexHtml);
+    });
+  }
 
   app.use((err, _req, res, _next) => {
     if (err instanceof CommerceGuardrailError) {
