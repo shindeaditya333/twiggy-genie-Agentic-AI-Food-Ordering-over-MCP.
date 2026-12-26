@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+dataset.zip
+dataset_raw/
+*.log
+eval-results/*.local.json
+prisma/dev/
+.prisma/
+
