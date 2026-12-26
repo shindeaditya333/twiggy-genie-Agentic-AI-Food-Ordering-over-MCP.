@@ -28,6 +28,7 @@ export function createTwiggyMcpServer() {
         title: tool.title,
         description: tool.description,
         inputSchema: tool.schema.shape,
+        outputSchema: tool.outputSchema.shape,
         annotations: {
           ...(tool.readOnlyHint !== undefined ? { readOnlyHint: tool.readOnlyHint } : {}),
           ...(tool.destructiveHint !== undefined ? { destructiveHint: tool.destructiveHint } : {}),

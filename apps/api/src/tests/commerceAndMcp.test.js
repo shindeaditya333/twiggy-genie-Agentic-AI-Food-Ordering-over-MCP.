@@ -301,6 +301,10 @@ describe('MCP Streamable HTTP Server (/mcp)', () => {
       'track_order',
       'view_cart',
     ]);
+    for (const tool of listed.tools) {
+      expect(tool.inputSchema).toBeTruthy();
+      expect(tool.outputSchema).toBeTruthy();
+    }
 
     const searchRes = await client.callTool({
       name: 'search_restaurants',

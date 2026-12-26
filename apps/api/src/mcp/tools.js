@@ -1,10 +1,15 @@
 import {
   AddToCartInputSchema,
   CancelOrderInputSchema,
+  CartOutputSchema,
   GetMenuInputSchema,
+  GetMenuOutputSchema,
+  OrderOutputSchema,
   PlaceOrderInputSchema,
   PreviewOrderInputSchema,
+  PreviewOrderOutputSchema,
   SearchRestaurantsInputSchema,
+  SearchRestaurantsOutputSchema,
   TrackOrderInputSchema,
   ViewCartInputSchema,
 } from '@twiggy/shared';
@@ -27,6 +32,7 @@ export const MCP_TOOLS = [
     description:
       'Search restaurants and matching dishes filtered by city, cuisine, price, delivery ETA, rating, and open status. Automatically enforces the authenticated user dietary and allergen restrictions.',
     schema: SearchRestaurantsInputSchema,
+    outputSchema: SearchRestaurantsOutputSchema,
     readOnlyHint: true,
     jsonParameters: {
       type: 'object',
@@ -50,6 +56,7 @@ export const MCP_TOOLS = [
     description:
       'Retrieve a restaurant menu by restaurant_id (e.g. R001), filtered by dietary and allergen safety rules for the authenticated user.',
     schema: GetMenuInputSchema,
+    outputSchema: GetMenuOutputSchema,
     readOnlyHint: true,
     jsonParameters: {
       type: 'object',
@@ -71,6 +78,7 @@ export const MCP_TOOLS = [
     description:
       'Add a dish (e.g. D0001) to the authenticated user cart, update quantity, or replace an existing item. Enforces open restaurant status, diet (including Jain), allergens, and budget.',
     schema: AddToCartInputSchema,
+    outputSchema: CartOutputSchema,
     destructiveHint: false,
     jsonParameters: {
       type: 'object',
@@ -92,6 +100,7 @@ export const MCP_TOOLS = [
     description:
       'View the authenticated user current shopping cart, totals, and estimated delivery time.',
     schema: ViewCartInputSchema,
+    outputSchema: CartOutputSchema,
     readOnlyHint: true,
     jsonParameters: {
       type: 'object',
@@ -105,6 +114,7 @@ export const MCP_TOOLS = [
     description:
       'Validate cart constraints, compute final order summary, and issue a short-lived cryptographic confirmation_id required by place_order.',
     schema: PreviewOrderInputSchema,
+    outputSchema: PreviewOrderOutputSchema,
     readOnlyHint: false,
     jsonParameters: {
       type: 'object',
@@ -120,6 +130,7 @@ export const MCP_TOOLS = [
     description:
       'Place the order using a valid confirmation_id obtained from preview_order. Rejects missing, expired, reused, modified-cart, or wrong-user confirmation IDs. Orders above INR 2000 require confirm_high_value=true.',
     schema: PlaceOrderInputSchema,
+    outputSchema: OrderOutputSchema,
     destructiveHint: false,
     jsonParameters: {
       type: 'object',
@@ -137,6 +148,7 @@ export const MCP_TOOLS = [
     description:
       'Track the status and timeline of an order belonging to the authenticated user.',
     schema: TrackOrderInputSchema,
+    outputSchema: OrderOutputSchema,
     readOnlyHint: true,
     jsonParameters: {
       type: 'object',
@@ -152,6 +164,7 @@ export const MCP_TOOLS = [
     description:
       'Cancel an order belonging to the authenticated user if it has not gone out for delivery.',
     schema: CancelOrderInputSchema,
+    outputSchema: OrderOutputSchema,
     destructiveHint: true,
     jsonParameters: {
       type: 'object',

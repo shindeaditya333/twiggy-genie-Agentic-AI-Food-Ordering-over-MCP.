@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { apiFetch, streamGenieChat } from '../lib/api';
+import { apiFetch, getStreamUrl, streamGenieChat } from '../lib/api';
 
 const AuthContext = createContext(undefined);
 
@@ -24,6 +24,7 @@ export function AuthProvider({ children }) {
   const loadedUserConvRef = useRef(null);
   const skipTokenEffectRef = useRef(null);
   const pageCacheRef = useRef(new Map());
+  const seenOrderEventsRef = useRef(new Set());
 
   const getCachedPageData = useCallback((key) => pageCacheRef.current.get(key), []);
   const setCachedPageData = useCallback((key, value) => {
@@ -150,6 +151,7 @@ export function AuthProvider({ children }) {
     loadedUserConvRef.current = null;
     skipTokenEffectRef.current = null;
     pageCacheRef.current.clear();
+    seenOrderEventsRef.current.clear();
     setToken(null);
     setUser(null);
     setCart(null);
@@ -303,10 +305,70 @@ export function AuthProvider({ children }) {
         }
       }
     })();
+    useEffect(() => {
+    if (!token || !user?.id) return;
+    const es = new EventSource(getStreamUrl('/api/orders/stream', token));
+    es.addEventListener('order_update', (rawEvent) => {
+      try {
+        const ev = JSON.parse(rawEvent.data);
+        const dedupeKey = `${ev.orderId}:${ev.status}`;
+        if (seenOrderEventsRef.current.has(dedupeKey)) return;
+        seenOrderEventsRef.current.add(dedupeKey);
+        pageCacheRef.current.delete('orders');
+        const label = String(ev.status || '').replace(/_/g, ' ');
+        const noteText = ev.note ? ` — ${ev.note}` : '';
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: `order_sse_${ev.orderId}_${ev.status}`,
+            role: 'assistant',
+            content: `Live Order Update (${ev.orderId}): ${label}${noteText}`,
+            isOrderStatusUpdate: true,
+          },
+        ]);
+      } catch {
+        // ignore malformed SSE payload
+      }
+    });
     return () => {
+      es.close();
+    };
+  }, [token, user?.id]);
+
+  return () => {
       cancelled = true;
     };
   }, [token, restoreLatestConversation]);
+
+  useEffect(() => {
+    if (!token || !user?.id) return;
+    const es = new EventSource(getStreamUrl('/api/orders/stream', token));
+    es.addEventListener('order_update', (rawEvent) => {
+      try {
+        const ev = JSON.parse(rawEvent.data);
+        const dedupeKey = `${ev.orderId}:${ev.status}`;
+        if (seenOrderEventsRef.current.has(dedupeKey)) return;
+        seenOrderEventsRef.current.add(dedupeKey);
+        pageCacheRef.current.delete('orders');
+        const label = String(ev.status || '').replace(/_/g, ' ');
+        const noteText = ev.note ? ` — ${ev.note}` : '';
+        setChatMessages((prev) => [
+          ...prev,
+          {
+            id: `order_sse_${ev.orderId}_${ev.status}`,
+            role: 'assistant',
+            content: `Live Order Update (${ev.orderId}): ${label}${noteText}`,
+            isOrderStatusUpdate: true,
+          },
+        ]);
+      } catch {
+        // ignore malformed SSE payload
+      }
+    });
+    return () => {
+      es.close();
+    };
+  }, [token, user?.id]);
 
   return (
     <AuthContext.Provider

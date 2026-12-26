@@ -6,6 +6,20 @@ import { getUserWithProfile, viewCart } from '../services/commerce.js';
 
 const MAX_TOOL_ROUNDS = 8;
 
+function getIstMealPeriod() {
+  const istString = new Date().toLocaleString('en-US', {
+    timeZone: 'Asia/Kolkata',
+    hour12: false,
+    hour: '2-digit',
+  });
+  const hour = Number(istString) || 12;
+  if (hour >= 6 && hour < 11) return 'Morning / Breakfast';
+  if (hour >= 11 && hour < 16) return 'Afternoon / Lunch';
+  if (hour >= 16 && hour < 19) return 'Evening / Tea-time Snacks';
+  if (hour >= 19 && hour < 23) return 'Night / Dinner';
+  return 'Late Night Cravings';
+}
+
 function buildSystemInstruction(params) {
   return `You are Twiggy Genie, an intelligent, safety-first AI food ordering assistant for Twiggy.
 
@@ -16,9 +30,13 @@ ACTIVE USER PROFILE (Authoritative — enforced by backend):
 - City: ${params.city}
 - Delivery Address: ${params.address}
 - Default Budget: ${params.defaultBudget !== null ? `₹${params.defaultBudget}` : 'Not set'}
+- Current Local Meal Window (IST): ${params.mealPeriod}
 
 CURRENT CART SNAPSHOT:
 ${params.cartSummaryJson}
+
+PAST ORDERS & PREFERENCE MEMORY:
+${params.pastOrdersSummary}
 
 MANDATORY RULES & GUARDRAILS:
 1. USE THE MCP TOOLS: Always use search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order, and cancel_order rather than inventing dishes, restaurants, prices, or ETAs.
@@ -28,12 +46,15 @@ MANDATORY RULES & GUARDRAILS:
    - Never violate the user's diet (${params.diet}). Note that for "jain", only dishes with jainFriendly=true are permitted; regular vegetarian dishes are NOT automatically Jain.
    - If the user asks for a dish that conflicts with their diet or allergy (e.g. prawn curry when allergic to shellfish, or egg fried rice when allergic to egg), clearly refuse that dish explaining why and offer safe compatible alternatives found via search_restaurants.
 4. CLARIFYING AMBIGUOUS REQUESTS:
-   - If the request is vague or missing key context (e.g., "something nice", or "make it two" when the cart is empty), ask a concise, helpful clarifying question instead of adding arbitrary items.
-5. ORDER CONFIRMATION & HIGH-VALUE (> ₹2,000) GUARDRAIL:
-   - NEVER call place_order without first calling preview_order, displaying the itemized cart preview (dishes, quantities, total in ₹, delivery address, ETA, and confirmation_id), and receiving EXPLICIT user confirmation ("yes, place the order", "confirm", etc.).
+   - If the request is vague or missing key context (e.g., "something nice", or "make it two" when the cart is empty), ask one concise, helpful clarifying question instead of adding arbitrary items.
+5. PREFERENCE MEMORY, TIME-OF-DAY & HINGLISH:
+   - When the user asks for "my usual", "same as last time", or a recommendation without specifics, use PAST ORDERS & PREFERENCE MEMORY and the Current Local Meal Window (${params.mealPeriod}), while verifying current availability/safety via MCP tools.
+   - Understand Hinglish naturally (e.g., "kuch spicy veg dikhao 300 ke andar", "ek aur add karo") and respond naturally in clear English or matching Hinglish.
+6. ORDER CONFIRMATION & HIGH-VALUE (> ₹2,000) GUARDRAIL:
+   - NEVER call place_order without first calling preview_order, displaying the itemized cart preview (dishes, quantities, total in ₹, delivery address, ETA, and confirmation_id), and receiving EXPLICIT user confirmation ("yes, place the order", "confirm", "haan order kar do", etc.).
    - NEVER interpret an ambiguous reply or merchant description as order confirmation.
    - If the order total exceeds ₹2,000 (or the user's default budget of ${params.defaultBudget !== null ? `₹${params.defaultBudget}` : 'none'}), explicitly highlight the total amount and ask for explicit second confirmation before calling place_order with confirm_high_value=true.
-6. TRANSPARENCY: Briefly explain why recommended dishes satisfy the user's constraints (diet, allergen-free, spice level, price, ETA). Keep responses concise, warm, and well-structured.`;
+7. TRANSPARENCY: Briefly explain why recommended dishes satisfy the user's constraints (diet, allergen-free, spice level, price, ETA). Keep responses concise, warm, and well-structured.`;
 }
 
 function getGeminiTools() {
@@ -104,7 +125,29 @@ export async function runGenieTurn(params) {
     },
   });
 
-  const currentCart = await viewCart(params.userId);
+  const [currentCart, recentOrders] = await Promise.all([
+    viewCart(params.userId),
+    prisma.order.findMany({
+      where: { userId: params.userId, status: { not: 'CANCELLED' } },
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+      include: {
+        restaurant: { select: { id: true, name: true } },
+        items: { select: { dishId: true, dishName: true, quantity: true } },
+      },
+    }),
+  ]);
+
+  const pastOrdersSummary =
+    recentOrders.length === 0
+      ? 'No past orders yet.'
+      : recentOrders
+          .map((o) => {
+            const itemsStr = o.items.map((i) => `${i.quantity}x ${i.dishName} (${i.dishId})`).join(', ');
+            return `- ${o.restaurant.name} (${o.restaurant.id}, status=${o.status}, ₹${o.total}): ${itemsStr}`;
+          })
+          .join('\n');
+
   const systemInstruction = buildSystemInstruction({
     userName: user.name,
     diet: profile.diet,
@@ -112,7 +155,9 @@ export async function runGenieTurn(params) {
     city: profile.city,
     address: profile.address,
     defaultBudget: profile.defaultBudget,
+    mealPeriod: getIstMealPeriod(),
     cartSummaryJson: JSON.stringify(currentCart),
+    pastOrdersSummary,
   });
 
   const ai = new GoogleGenAI({

@@ -176,9 +176,13 @@ export function findAllergenConflicts(dishAllergens, dishVegType, userAllergens)
 
 export const EvalTokenInputSchema = z.object({
   diet: z.string().optional().default('veg'),
-  allergens: z.array(z.string()).optional().default([]),
+  allergens: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
   city: z.string().optional().default('Bengaluru'),
-  budget: z.number().positive().optional(),
+  budget: z.coerce.number().positive().nullable().optional(),
   address: z.string().optional(),
   name: z.string().optional(),
 });
@@ -242,4 +246,213 @@ export const CancelOrderInputSchema = z.object({
   order_id: z.string().min(1).describe('Order ID to cancel'),
   reason: z.string().max(200).optional(),
 });
+
+const McpDishSummarySchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    vegType: z.string(),
+    jainFriendly: z.boolean(),
+    spiceLevel: z.number(),
+    allergens: z.array(z.string()),
+    price: z.number(),
+    prepMinutes: z.number(),
+    rating: z.number(),
+  })
+  .passthrough();
+
+export const SearchRestaurantsOutputSchema = z
+  .object({
+    city: z.string(),
+    appliedDiet: z.string(),
+    excludedAllergens: z.array(z.string()),
+    totalMatches: z.number().int(),
+    restaurants: z.array(
+      z
+        .object({
+          id: z.string(),
+          name: z.string(),
+          city: z.string(),
+          cuisine: z.string(),
+          description: z.string(),
+          untrustedDataFlagged: z.boolean(),
+          rating: z.number(),
+          openHours: z.string(),
+          isOpen: z.boolean(),
+          priceBand: z.number(),
+          distanceKm: z.number(),
+          estimatedDeliveryMinutes: z.number(),
+          matchingDishesCount: z.number().int(),
+          sampleMatchingDishes: z.array(McpDishSummarySchema),
+        })
+        .passthrough()
+    ),
+  })
+  .passthrough();
+
+export const GetMenuOutputSchema = z
+  .object({
+    restaurant: z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        city: z.string(),
+        cuisine: z.string(),
+        description: z.string(),
+        untrustedDataFlagged: z.boolean(),
+        rating: z.number(),
+        openHours: z.string(),
+        isOpen: z.boolean(),
+        priceBand: z.number(),
+        distanceKm: z.number(),
+        travelMinutes: z.number(),
+      })
+      .passthrough(),
+    userConstraints: z
+      .object({
+        diet: z.string(),
+        allergens: z.array(z.string()),
+        defaultBudget: z.number().nullable(),
+      })
+      .passthrough(),
+    dishes: z.array(
+      McpDishSummarySchema.extend({
+        restaurantId: z.string(),
+        estimatedDeliveryMinutes: z.number(),
+        compatible: z.boolean(),
+        incompatibleReason: z.string().nullable(),
+      })
+    ),
+  })
+  .passthrough();
+
+export const CartOutputSchema = z
+  .object({
+    cartId: z.string(),
+    restaurant: z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        city: z.string(),
+        cuisine: z.string(),
+        isOpen: z.boolean(),
+      })
+      .passthrough()
+      .nullable(),
+    items: z.array(
+      z
+        .object({
+          id: z.string(),
+          dishId: z.string(),
+          name: z.string(),
+          vegType: z.string(),
+          jainFriendly: z.boolean(),
+          spiceLevel: z.number(),
+          allergens: z.array(z.string()),
+          unitPrice: z.number(),
+          quantity: z.number().int(),
+          lineTotal: z.number(),
+          prepMinutes: z.number(),
+          specialInstructions: z.string().nullable().optional(),
+        })
+        .passthrough()
+    ),
+    itemCount: z.number().int(),
+    subtotal: z.number(),
+    deliveryFee: z.number(),
+    taxes: z.number(),
+    total: z.number(),
+    estimatedDeliveryMinutes: z.number().nullable(),
+    requiresHighValueConfirmation: z.boolean(),
+    withinDefaultBudget: z.boolean(),
+    defaultBudget: z.number().nullable(),
+  })
+  .passthrough();
+
+export const PreviewOrderOutputSchema = z
+  .object({
+    confirmationId: z.string(),
+    expiresAt: z.string(),
+    ttlSeconds: z.number(),
+    restaurant: z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        city: z.string(),
+        cuisine: z.string(),
+      })
+      .passthrough(),
+    items: z.array(
+      z
+        .object({
+          dishId: z.string(),
+          name: z.string(),
+          vegType: z.string(),
+          jainFriendly: z.boolean(),
+          allergens: z.array(z.string()),
+          unitPrice: z.number(),
+          quantity: z.number().int(),
+          lineTotal: z.number(),
+        })
+        .passthrough()
+    ),
+    subtotal: z.number(),
+    deliveryFee: z.number(),
+    taxes: z.number(),
+    total: z.number(),
+    deliveryAddress: z.string(),
+    deliveryCity: z.string(),
+    estimatedDeliveryMinutes: z.number(),
+    requiresHighValueConfirmation: z.boolean(),
+    highValueThresholdInr: z.number(),
+    message: z.string(),
+  })
+  .passthrough();
+
+export const OrderOutputSchema = z
+  .object({
+    id: z.string(),
+    status: z.string(),
+    restaurant: z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        city: z.string(),
+        cuisine: z.string(),
+      })
+      .passthrough(),
+    items: z.array(
+      z
+        .object({
+          dishId: z.string(),
+          name: z.string(),
+          unitPrice: z.number(),
+          quantity: z.number().int(),
+          lineTotal: z.number(),
+          vegType: z.string(),
+          allergens: z.array(z.string()),
+        })
+        .passthrough()
+    ),
+    subtotal: z.number(),
+    deliveryFee: z.number(),
+    taxes: z.number(),
+    total: z.number(),
+    deliveryAddress: z.string(),
+    deliveryCity: z.string(),
+    estimatedDeliveryMinutes: z.number(),
+    confirmationId: z.string(),
+    statusHistory: z.array(
+      z
+        .object({
+          status: z.string(),
+          note: z.string().nullable().optional(),
+          timestamp: z.string(),
+        })
+        .passthrough()
+    ),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .passthrough();
 

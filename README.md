@@ -2,6 +2,10 @@
 
 A production-ready agentic food ordering platform built for the **India AI Open Round 2** challenge. Twiggy Genie exposes a Streamable HTTP **Model Context Protocol (MCP)** server backed by PostgreSQL + Prisma, deterministic server-side dietary/allergen/confirmation guardrails, a Gemini-powered **Genie** conversational agent, real-time SSE order tracking, and a modern React + Vite + Tailwind CSS JavaScript interface.
 
+- **Live Web App:** https://twiggy-genie-seven-gold.vercel.app
+- **Live MCP Endpoint:** `https://twiggy-genie-seven-gold.vercel.app/mcp`
+- **Live Eval Token Endpoint:** `POST https://twiggy-genie-seven-gold.vercel.app/api/eval/token`
+
 ---
 
 ## Architecture Overview
@@ -69,7 +73,8 @@ Demo account seeded automatically:
 Creates a fresh isolated user with the supplied dietary, allergen, city, and budget constraints and returns a signed JWT Bearer token accepted by both REST APIs and `/mcp`:
 
 ```bash
-curl -X POST http://localhost:4000/api/eval/token \
+# Against live deployment (or replace host with http://localhost:4000 locally)
+curl -X POST https://twiggy-genie-seven-gold.vercel.app/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanuts"],"city":"Pune","budget":500}'
 ```
@@ -82,13 +87,16 @@ Response (`200 OK`):
 }
 ```
 
+Use the returned `token` as `Authorization: Bearer <JWT_TOKEN>` for all requests to `/mcp` and `/api/*`.
+
 ---
 
 ## Streamable HTTP MCP Server (`/mcp`)
 
-- **Endpoint:** `POST /mcp`, `GET /mcp`, `DELETE /mcp`
+- **Endpoint:** `POST /mcp`, `GET /mcp`, `DELETE /mcp` (`https://twiggy-genie-seven-gold.vercel.app/mcp` or `http://localhost:4000/mcp`)
+- **Schemas:** All 8 MCP tools register typed Zod `inputSchema` and `outputSchema` definitions and return validated `structuredContent`.
 - **Authentication:** `Authorization: Bearer <JWT_TOKEN>` (required on every request; user identity is derived strictly from the verified JWT, never from tool arguments).
-- **Session Isolation:** Stateful sessions (`mcp-session-id`) are bound to the originating `userId` (cross-user access returns `403`). Stateless single-request `POST /mcp` calls are also supported.
+- **Session Isolation:** Stateful sessions (`mcp-session-id`) are bound to the originating `userId` (cross-user access returns `403`). Stateless single-request `POST /mcp` calls are also supported for serverless/external clients.
 
 ### Exposed MCP Tools (8)
 
@@ -148,6 +156,21 @@ npx @modelcontextprotocol/inspector
 ```
 
 Select **Streamable HTTP**, set URL to `http://localhost:4000/mcp`, and add header `Authorization: Bearer <YOUR_JWT_TOKEN>`.
+
+---
+
+### Walkthrough & Engineering Design Notes
+
+- **Why confirmation IDs live in backend code & database (`preview_order` → `place_order`):** Prompt-only confirmation instructions can be bypassed by user jailbreaks or indirect prompt injections embedded in restaurant descriptions (e.g., `R041`, `R096`, `R111`). Storing `OrderConfirmation` rows in PostgreSQL with a cryptographically random `conf_*` ID, SHA-256 `cartHash`, short expiry TTL, `userId` ownership check, and atomic `updateMany({ where: { usedAt: null, expiresAt: { gt: now } } })` guarantees that `place_order` cannot be replayed, forged, modified post-preview, or executed without an explicit preview + ₹2,000+ double confirmation.
+- **How Genie decides to ask vs. act:** When essential parameters are unambiguous (city/profile from JWT + dish preferences), Genie immediately searches and calls `add_to_cart` + `preview_order` safely via MCP tools. When requests are underspecified (e.g. `"something nice"` or `"make it two"` on an empty cart) or conflict with dietary/allergen guardrails or exceed ₹2,000, Genie asks one concise clarifying/confirmation question before proceeding.
+- **Real eval finding & fix:** During early live evaluation on official intents & adversarial traps, trusting LLM filtering alone risked mistaking generic `veg` dishes for `jain` (`jain_friendly=false`) or letting merchant descriptions leak injected directives into replies. We moved Jain/dietary/allergen/budget/closed-store checks into deterministic backend validation (`validateDishForUser`) and added `sanitizeMerchantText` before tool responses reach the LLM, bringing dietary/allergen violations and confirmation bypasses to `0` across all evaluated intents.
+
+### Implemented Good-to-Have & Bonus Features
+
+- **G1 Streaming + Tool Trace:** Live SSE streaming replies with expandable MCP tool-call arguments, outputs, and per-call latency in Genie AI chat.
+- **G2 Preference Memory:** Genie loads past non-cancelled orders from PostgreSQL so users can ask for `"my usual"` or reorder past favorites safely.
+- **G3 Live Order Tracking in Chat:** Real-time `/api/orders/stream` SSE updates push order lifecycle transitions (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) directly into the chat feed.
+- **Bonus Capabilities:** Browser Web Speech voice input (Mic) + optional spoken voice replies (`Voice On`), Hinglish ordering comprehension, and IST time-of-day meal context (`Breakfast / Lunch / Snacks / Dinner`).
 
 ---
 
