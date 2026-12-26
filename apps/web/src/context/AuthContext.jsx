@@ -7,10 +7,13 @@ const TOKEN_STORAGE_KEY = 'twiggy_genie_token';
 const CONV_STORAGE_KEY_PREFIX = 'twiggy_genie_conv_';
 
 export function AuthProvider({ children }) {
-  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY));
+  const [token, setToken] = useState(() => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    return sessionStorage.getItem(TOKEN_STORAGE_KEY);
+  });
   const [user, setUser] = useState(null);
   const [cart, setCart] = useState(null);
-  const [loading, setLoading] = useState(Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)));
+  const [loading, setLoading] = useState(Boolean(sessionStorage.getItem(TOKEN_STORAGE_KEY)));
 
   // Persistent Genie chat state across tab switches & reloads
   const [chatMessages, setChatMessages] = useState([]);
@@ -24,7 +27,7 @@ export function AuthProvider({ children }) {
     if (!activeToken || !userId || loadedUserConvRef.current === userId) return;
     loadedUserConvRef.current = userId;
     try {
-      const savedConvId = localStorage.getItem(`${CONV_STORAGE_KEY_PREFIX}${userId}`);
+      const savedConvId = sessionStorage.getItem(`${CONV_STORAGE_KEY_PREFIX}${userId}`);
       if (savedConvId === '__NEW__') {
         setConversationId(undefined);
         setChatMessages([]);
@@ -42,7 +45,7 @@ export function AuthProvider({ children }) {
       const conv = convRes.conversation;
       if (conv && Array.isArray(conv.messages)) {
         setConversationId(conv.id);
-        localStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${userId}`, conv.id);
+        sessionStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${userId}`, conv.id);
         setChatMessages(
           conv.messages.map((m) => ({
             id: m.id,
@@ -80,7 +83,7 @@ export function AuthProvider({ children }) {
 
   const loginWithToken = useCallback(
     async (newToken) => {
-      localStorage.setItem(TOKEN_STORAGE_KEY, newToken);
+      sessionStorage.setItem(TOKEN_STORAGE_KEY, newToken);
       loadedUserConvRef.current = null;
       setChatMessages([]);
       setConversationId(undefined);
@@ -104,6 +107,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     loadedUserConvRef.current = null;
     setToken(null);
     setUser(null);
@@ -140,7 +144,7 @@ export function AuthProvider({ children }) {
             onConversation: (cid) => {
               setConversationId(cid);
               if (user?.id) {
-                localStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${user.id}`, cid);
+                sessionStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${user.id}`, cid);
               }
             },
             onStatus: (phase) => {
@@ -172,7 +176,7 @@ export function AuthProvider({ children }) {
               setChatStatusLabel(null);
               setConversationId(payload.conversationId);
               if (user?.id) {
-                localStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${user.id}`, payload.conversationId);
+                sessionStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${user.id}`, payload.conversationId);
               }
               setChatMessages((prev) =>
                 prev.map((m) =>
@@ -222,7 +226,7 @@ export function AuthProvider({ children }) {
     setChatError(null);
     setChatStatusLabel(null);
     if (user?.id) {
-      localStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${user.id}`, '__NEW__');
+      sessionStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${user.id}`, '__NEW__');
     }
   }, [user?.id]);
 
@@ -245,7 +249,7 @@ export function AuthProvider({ children }) {
         }
       } catch {
         if (!cancelled) {
-          localStorage.removeItem(TOKEN_STORAGE_KEY);
+          sessionStorage.removeItem(TOKEN_STORAGE_KEY);
           setToken(null);
           setUser(null);
           setCart(null);
