@@ -1,0 +1,17 @@
+{
+  "name": "@twiggy/shared",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": {
+      "default": "./src/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node --check src/index.js"
+  },
+  "dependencies": {
+    "zod": "^3.25.0"
+  }
+}
