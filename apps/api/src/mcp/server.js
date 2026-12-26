@@ -97,23 +97,38 @@ export async function handleMcpRequest(req, res) {
   try {
     if (sessionId) {
       const existing = sessions.get(sessionId);
-      if (!existing) {
-        res.status(404).json({
-          jsonrpc: '2.0',
-          error: { code: -32001, message: 'MCP session not found' },
-          id: null,
-        });
+      if (existing) {
+        if (existing.userId !== auth.userId) {
+          res.status(403).json({
+            jsonrpc: '2.0',
+            error: { code: -32003, message: 'Forbidden: MCP session belongs to another user' },
+            id: null,
+          });
+          return;
+        }
+        await existing.transport.handleRequest(req, res, req.body);
         return;
       }
-      if (existing.userId !== auth.userId) {
-        res.status(403).json({
-          jsonrpc: '2.0',
-          error: { code: -32003, message: 'Forbidden: MCP session belongs to another user' },
-          id: null,
+
+      if (process.env.VERCEL && req.method === 'POST') {
+        const server = createTwiggyMcpServer();
+        const transport = new StreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
         });
+        res.on('close', () => {
+          void transport.close();
+          void server.close();
+        });
+        await server.connect(transport);
+        await transport.handleRequest(req, res, req.body);
         return;
       }
-      await existing.transport.handleRequest(req, res, req.body);
+
+      res.status(404).json({
+        jsonrpc: '2.0',
+        error: { code: -32001, message: 'MCP session not found' },
+        id: null,
+      });
       return;
     }
 

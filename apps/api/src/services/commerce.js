@@ -759,6 +759,16 @@ export async function placeOrder(userId, input) {
   return formatOrderResponse(order);
 }
 
+async function syncServerlessOrderProgress(order) {
+  if (!process.env.VERCEL || !env.orderSimulatorEnabled) return order;
+  const flow = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
+  const idx = flow.indexOf(order.status);
+  if (idx < 0 || idx >= flow.length - 1) return order;
+  const elapsedMs = Date.now() - order.updatedAt.getTime();
+  if (elapsedMs < env.orderSimulatorIntervalMs) return order;
+  return advanceOrderStatus(order.id, flow[idx + 1]);
+}
+
 export async function trackOrder(userId, orderId) {
   const order = orderId
     ? await prisma.order.findUnique({
@@ -789,7 +799,8 @@ export async function trackOrder(userId, orderId) {
       403
     );
   }
-  return formatOrderResponse(order);
+  const synced = await syncServerlessOrderProgress(order);
+  return synced.statusHistory?.[0]?.timestamp ? synced : formatOrderResponse(synced);
 }
 
 export async function listUserOrders(userId) {
@@ -802,7 +813,12 @@ export async function listUserOrders(userId) {
       statusHistory: { orderBy: { createdAt: 'asc' } },
     },
   });
-  return orders.map(formatOrderResponse);
+  const results = [];
+  for (const ord of orders) {
+    const synced = await syncServerlessOrderProgress(ord);
+    results.push(synced.statusHistory?.[0]?.timestamp ? synced : formatOrderResponse(synced));
+  }
+  return results;
 }
 
 export async function cancelOrder(userId, orderId, reason) {

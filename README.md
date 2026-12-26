@@ -178,21 +178,24 @@ Latest verified run summary (`eval-results/latest.json`):
 
 ## Deployment
 
-### Database (Neon or Supabase)
-1. Create a managed PostgreSQL database on Neon or Supabase.
-2. Set `DATABASE_URL` in Render/Railway environment variables.
-3. Run `npm run db:migrate && npm run db:seed`.
+### All-in-One Deployment: Vercel (Frontend + Backend + MCP) + Neon (PostgreSQL)
 
-### Backend + MCP Server (Render or Railway)
-- Configured via [`render.yaml`](./render.yaml):
-  - Build command: `npm install && npm run db:generate`
-  - Start command: `npm run db:migrate --workspace=@twiggy/api && npm run start --workspace=@twiggy/api`
-  - Required env vars: `DATABASE_URL`, `JWT_SECRET`, `GEMINI_API_KEY`, `CORS_ORIGIN`.
+1. **Create a Neon PostgreSQL Database** at [neon.tech](https://neon.tech) (`$0` lifetime free) and copy its `DATABASE_URL`.
+2. **Run migrations & seed once** against Neon:
+   ```bash
+   DATABASE_URL="postgresql://..." npx --workspace=@twiggy/api prisma migrate deploy
+   DATABASE_URL="postgresql://..." npm run db:seed
+   ```
+3. **Deploy to Vercel** (configured via [`vercel.json`](./vercel.json) + [`api/index.js`](./api/index.js)):
+   - Import this GitHub repository in Vercel (Root Directory: `.`).
+   - Add these Environment Variables in Vercel Project Settings (never commit `.env` secrets to Git):
+     - `DATABASE_URL` = your Neon Postgres URL
+     - `JWT_SECRET` = strong 64+ character random secret
+     - `GEMINI_API_KEY` = your Google AI Studio key
+     - `GEMINI_MODEL` = `gemini-3.5-flash-lite`
+     - `CORS_ORIGIN` = `https://<your-project>.vercel.app`
+     - `NODE_ENV` = `production`
+   - Both React UI (`/`), REST API (`/api/*`), and MCP endpoint (`/mcp`) deploy together on your single `https://<your-project>.vercel.app` URL.
 
-### Frontend (Vercel)
-- Configured via [`vercel.json`](./vercel.json):
-  - Root directory: `.` (monorepo build) or `apps/web`
-  - Build command: `npm run build --workspace=@twiggy/web`
-  - Output directory: `apps/web/dist`
-  - Env var: `VITE_API_URL=https://your-backend-url.onrender.com`
+*(Alternative Render blueprint is also included in [`render.yaml`](./render.yaml).)*
 

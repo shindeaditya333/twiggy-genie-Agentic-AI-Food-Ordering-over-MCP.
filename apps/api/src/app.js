@@ -72,7 +72,7 @@ export function createApp() {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const webDistDir = path.resolve(__dirname, '../../web/dist');
   const webIndexHtml = path.join(webDistDir, 'index.html');
-  if (fs.existsSync(webIndexHtml) && process.env.SERVE_WEB !== 'false') {
+  if (!process.env.VERCEL && fs.existsSync(webIndexHtml) && process.env.SERVE_WEB !== 'false') {
     app.use(express.static(webDistDir));
     app.use((req, res, next) => {
       if (

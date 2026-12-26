@@ -42,7 +42,11 @@ export function OrdersPage() {
     es.addEventListener('order_update', () => {
       void loadOrders();
     });
+    const pollId = setInterval(() => {
+      void loadOrders();
+    }, 10000);
     return () => {
+      clearInterval(pollId);
       es.close();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
