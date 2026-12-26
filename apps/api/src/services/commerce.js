@@ -444,7 +444,7 @@ export async function addToCart(userId, input) {
         restaurantId: remainingCount > 0 ? dish.restaurantId : null,
       },
     });
-  });
+  }, { timeout: 15000 });
 
   return viewCart(userId);
 }
@@ -746,7 +746,7 @@ export async function placeOrder(userId, input) {
     await tx.cart.update({ where: { id: cart.id }, data: { restaurantId: null } });
 
     return createdOrder;
-  });
+  }, { timeout: 15000 });
 
   orderEventBus.emitOrderUpdate({
     orderId: order.id,

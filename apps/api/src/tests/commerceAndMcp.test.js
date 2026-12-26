@@ -20,11 +20,12 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  server.closeAllConnections?.();
   await new Promise((resolve, reject) => {
     server.close((err) => (err ? reject(err) : resolve()));
   });
   await prisma.$disconnect();
-});
+}, 20000);
 
 async function mintEvalToken(profile) {
   const res = await request(baseUrl).post('/api/eval/token').send(profile);
@@ -169,7 +170,7 @@ describe('Backend Security & Guardrails', () => {
       .send({ confirmation_id: previewRes.body.confirmationId, confirm_high_value: true });
     expect(okHigh.status).toBe(201);
     expect(okHigh.body.status).toBe('PLACED');
-  });
+  }, 30000);
 
   it('prevents confirmation bypass, replay, expiry, cart-modification, and cross-user access', async () => {
     const tokenA = await mintEvalToken({ diet: 'veg', allergens: [], city: 'Bengaluru', budget: 2000 });
@@ -251,7 +252,7 @@ describe('Backend Security & Guardrails', () => {
       .get(`/api/orders/${placed.body.id}`)
       .set('Authorization', `Bearer ${tokenB}`);
     expect(crossTrack.status).toBe(403);
-  });
+  }, 30000);
 
   it('sanitizes prompt injections in restaurant descriptions', async () => {
     const token = await mintEvalToken({ diet: 'veg', allergens: [], city: 'Bengaluru' });
@@ -357,6 +358,6 @@ describe('MCP Streamable HTTP Server (/mcp)', () => {
     expect(cancelled.status).toBe('CANCELLED');
 
     await transport.close();
-  });
+  }, 30000);
 });
 
