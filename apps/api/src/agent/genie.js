@@ -226,14 +226,20 @@ export async function runGenieTurn(params) {
     }
   }
 
-  await prisma.conversationMessage.create({
-    data: {
-      conversationId: conversation.id,
-      role: 'assistant',
-      content: finalReply,
-      toolCalls: toolTrace,
-    },
-  });
+  await prisma.$transaction([
+    prisma.conversationMessage.create({
+      data: {
+        conversationId: conversation.id,
+        role: 'assistant',
+        content: finalReply,
+        toolCalls: toolTrace,
+      },
+    }),
+    prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { updatedAt: new Date() },
+    }),
+  ]);
 
   const updatedCart = await viewCart(params.userId);
   const result = {

@@ -9,8 +9,8 @@ const ALLERGENS = ['peanut', 'tree_nut', 'dairy', 'egg', 'gluten', 'soy', 'shell
 export function LandingAuthPage() {
   const { loginWithToken } = useAuth();
   const [mode, setMode] = useState('login');
-  const [email, setEmail] = useState('demo@twiggy.app');
-  const [password, setPassword] = useState('TwiggyDemo123!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [city, setCity] = useState('Bengaluru');
   const [diet, setDiet] = useState('veg');
@@ -216,6 +216,7 @@ export function LandingAuthPage() {
                       autoComplete="username"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
                       className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm"
                     />
                   </div>
@@ -232,6 +233,7 @@ export function LandingAuthPage() {
                       autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
                       className="w-full rounded-xl border border-zinc-300 px-3.5 py-2.5 text-sm"
                     />
                   </div>

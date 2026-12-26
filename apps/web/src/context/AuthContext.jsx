@@ -1,15 +1,62 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch } from '../lib/api';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { apiFetch, streamGenieChat } from '../lib/api';
 
 const AuthContext = createContext(undefined);
 
 const TOKEN_STORAGE_KEY = 'twiggy_genie_token';
+const CONV_STORAGE_KEY_PREFIX = 'twiggy_genie_conv_';
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_STORAGE_KEY));
   const [user, setUser] = useState(null);
   const [cart, setCart] = useState(null);
   const [loading, setLoading] = useState(Boolean(localStorage.getItem(TOKEN_STORAGE_KEY)));
+
+  // Persistent Genie chat state across tab switches & reloads
+  const [chatMessages, setChatMessages] = useState([]);
+  const [conversationId, setConversationId] = useState(undefined);
+  const [chatSending, setChatSending] = useState(false);
+  const [chatStatusLabel, setChatStatusLabel] = useState(null);
+  const [chatError, setChatError] = useState(null);
+  const loadedUserConvRef = useRef(null);
+
+  const restoreLatestConversation = useCallback(async (activeToken, userId) => {
+    if (!activeToken || !userId || loadedUserConvRef.current === userId) return;
+    loadedUserConvRef.current = userId;
+    try {
+      const savedConvId = localStorage.getItem(`${CONV_STORAGE_KEY_PREFIX}${userId}`);
+      if (savedConvId === '__NEW__') {
+        setConversationId(undefined);
+        setChatMessages([]);
+        return;
+      }
+
+      let targetId = savedConvId;
+      if (!targetId) {
+        const listRes = await apiFetch('/api/conversations', {}, activeToken);
+        targetId = listRes.conversations?.[0]?.id;
+      }
+      if (!targetId) return;
+
+      const convRes = await apiFetch(`/api/conversations/${targetId}`, {}, activeToken);
+      const conv = convRes.conversation;
+      if (conv && Array.isArray(conv.messages)) {
+        setConversationId(conv.id);
+        localStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${userId}`, conv.id);
+        setChatMessages(
+          conv.messages.map((m) => ({
+            id: m.id,
+            role: m.role,
+            content: m.content,
+            toolCalls: Array.isArray(m.toolCalls) ? m.toolCalls : undefined,
+            streaming: false,
+          }))
+        );
+      }
+    } catch {
+      // Ignore missing/expired saved conversation ID
+    }
+  }, []);
 
   const refreshProfile = useCallback(async (overrideToken) => {
     const activeToken = overrideToken ?? token;
@@ -34,6 +81,10 @@ export function AuthProvider({ children }) {
   const loginWithToken = useCallback(
     async (newToken) => {
       localStorage.setItem(TOKEN_STORAGE_KEY, newToken);
+      loadedUserConvRef.current = null;
+      setChatMessages([]);
+      setConversationId(undefined);
+      setChatError(null);
       setToken(newToken);
       setLoading(true);
       try {
@@ -43,19 +94,137 @@ export function AuthProvider({ children }) {
         ]);
         setUser(profile);
         setCart(nextCart);
+        await restoreLatestConversation(newToken, profile.id);
       } finally {
         setLoading(false);
       }
     },
-    []
+    [restoreLatestConversation]
   );
 
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    loadedUserConvRef.current = null;
     setToken(null);
     setUser(null);
     setCart(null);
+    setChatMessages([]);
+    setConversationId(undefined);
+    setChatSending(false);
+    setChatStatusLabel(null);
+    setChatError(null);
   }, []);
+
+  const sendGenieMessage = useCallback(
+    async (text) => {
+      const trimmed = text.trim();
+      if (!trimmed || !token || chatSending) return;
+
+      setChatError(null);
+      setChatSending(true);
+      setChatStatusLabel('Connecting to Genie...');
+
+      const userMsgId = `u_${Date.now()}`;
+      const assistantMsgId = `a_${Date.now()}`;
+
+      setChatMessages((prev) => [
+        ...prev,
+        { id: userMsgId, role: 'user', content: trimmed },
+        { id: assistantMsgId, role: 'assistant', content: '', toolCalls: [], streaming: true },
+      ]);
+
+      try {
+        await streamGenieChat(
+          { message: trimmed, conversationId, token },
+          {
+            onConversation: (cid) => {
+              setConversationId(cid);
+              if (user?.id) {
+                localStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${user.id}`, cid);
+              }
+            },
+            onStatus: (phase) => {
+              setChatStatusLabel(
+                phase === 'thinking' ? 'Genie is reasoning...' : 'Synthesizing answer...'
+              );
+            },
+            onToolCall: (tc) => {
+              setChatStatusLabel(`Running MCP tool: ${tc.name}...`);
+            },
+            onToolResult: (tr) => {
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? { ...m, toolCalls: [...(m.toolCalls ?? []), tr] }
+                    : m
+                )
+              );
+            },
+            onToken: (chunk) => {
+              setChatStatusLabel(null);
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m
+                )
+              );
+            },
+            onDone: (payload) => {
+              setChatStatusLabel(null);
+              setConversationId(payload.conversationId);
+              if (user?.id) {
+                localStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${user.id}`, payload.conversationId);
+              }
+              setChatMessages((prev) =>
+                prev.map((m) =>
+                  m.id === assistantMsgId
+                    ? {
+                        ...m,
+                        content: payload.reply,
+                        toolCalls: payload.toolCalls,
+                        streaming: false,
+                        latencyMs: payload.latencyMs,
+                      }
+                    : m
+                )
+              );
+              if (payload.cart) {
+                setCart(payload.cart);
+              } else {
+                void refreshCart();
+              }
+            },
+            onError: (msg) => {
+              setChatError(msg);
+            },
+          }
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Genie request failed';
+        setChatError(msg);
+        setChatMessages((prev) =>
+          prev.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, content: `Unable to complete request: ${msg}`, streaming: false }
+              : m
+          )
+        );
+      } finally {
+        setChatSending(false);
+        setChatStatusLabel(null);
+      }
+    },
+    [token, chatSending, conversationId, user?.id, refreshCart]
+  );
+
+  const resetGenieChat = useCallback(() => {
+    setConversationId(undefined);
+    setChatMessages([]);
+    setChatError(null);
+    setChatStatusLabel(null);
+    if (user?.id) {
+      localStorage.setItem(`${CONV_STORAGE_KEY_PREFIX}${user.id}`, '__NEW__');
+    }
+  }, [user?.id]);
 
   useEffect(() => {
     if (!token) {
@@ -72,6 +241,7 @@ export function AuthProvider({ children }) {
         if (!cancelled) {
           setUser(profile);
           setCart(nextCart);
+          await restoreLatestConversation(token, profile.id);
         }
       } catch {
         if (!cancelled) {
@@ -87,7 +257,7 @@ export function AuthProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, restoreLatestConversation]);
 
   return (
     <AuthContext.Provider
@@ -101,6 +271,13 @@ export function AuthProvider({ children }) {
         refreshProfile: () => refreshProfile(),
         refreshCart: () => refreshCart(),
         setCartDirect: setCart,
+        chatMessages,
+        conversationId,
+        chatSending,
+        chatStatusLabel,
+        chatError,
+        sendGenieMessage,
+        resetGenieChat,
       }}
     >
       {children}
@@ -113,4 +290,3 @@ export function useAuth() {
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
 }
-

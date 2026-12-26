@@ -12,7 +12,6 @@ import {
   PackageCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { streamGenieChat } from '../lib/api';
 
 const SUGGESTED_PROMPTS = [
   'Order something spicy under ₹300, no peanuts, delivered within 30 minutes.',
@@ -23,13 +22,16 @@ const SUGGESTED_PROMPTS = [
 ];
 
 export function GenieChatPage() {
-  const { token, user, setCartDirect, refreshCart } = useAuth();
-  const [messages, setMessages] = useState([]);
-  const [conversationId, setConversationId] = useState(undefined);
+  const {
+    user,
+    chatMessages: messages,
+    chatSending: sending,
+    chatStatusLabel: statusLabel,
+    chatError: error,
+    sendGenieMessage,
+    resetGenieChat,
+  } = useAuth();
   const [input, setInput] = useState('');
-  const [sending, setSending] = useState(false);
-  const [statusLabel, setStatusLabel] = useState(null);
-  const [error, setError] = useState(null);
   const [expandedTools, setExpandedTools] = useState({});
   const bottomRef = useRef(null);
 
@@ -43,97 +45,13 @@ export function GenieChatPage() {
 
   async function sendMessage(text) {
     const trimmed = text.trim();
-    if (!trimmed || !token || sending) return;
-
-    setError(null);
-    setSending(true);
-    setStatusLabel('Connecting to Genie...');
+    if (!trimmed || sending) return;
     setInput('');
-
-    const userMsgId = `u_${Date.now()}`;
-    const assistantMsgId = `a_${Date.now()}`;
-
-    setMessages((prev) => [
-      ...prev,
-      { id: userMsgId, role: 'user', content: trimmed },
-      { id: assistantMsgId, role: 'assistant', content: '', toolCalls: [], streaming: true },
-    ]);
-
-    try {
-      await streamGenieChat(
-        { message: trimmed, conversationId, token },
-        {
-          onConversation: (cid) => setConversationId(cid),
-          onStatus: (phase) => {
-            setStatusLabel(phase === 'thinking' ? 'Genie is reasoning...' : 'Synthesizing answer...');
-          },
-          onToolCall: (tc) => {
-            setStatusLabel(`Running MCP tool: ${tc.name}...`);
-          },
-          onToolResult: (tr) => {
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantMsgId
-                  ? { ...m, toolCalls: [...(m.toolCalls ?? []), tr] }
-                  : m
-              )
-            );
-          },
-          onToken: (chunk) => {
-            setStatusLabel(null);
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m
-              )
-            );
-          },
-          onDone: (payload) => {
-            setStatusLabel(null);
-            setConversationId(payload.conversationId);
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantMsgId
-                  ? {
-                      ...m,
-                      content: payload.reply,
-                      toolCalls: payload.toolCalls,
-                      streaming: false,
-                      latencyMs: payload.latencyMs,
-                    }
-                  : m
-              )
-            );
-            if (payload.cart) {
-              setCartDirect(payload.cart);
-            } else {
-              void refreshCart();
-            }
-          },
-          onError: (msg) => {
-            setError(msg);
-          },
-        }
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Genie request failed';
-      setError(msg);
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === assistantMsgId
-            ? { ...m, content: `Unable to complete request: ${msg}`, streaming: false }
-            : m
-        )
-      );
-    } finally {
-      setSending(false);
-      setStatusLabel(null);
-    }
+    await sendGenieMessage(trimmed);
   }
 
   function handleReset() {
-    setConversationId(undefined);
-    setMessages([]);
-    setError(null);
+    resetGenieChat();
   }
 
   return (
