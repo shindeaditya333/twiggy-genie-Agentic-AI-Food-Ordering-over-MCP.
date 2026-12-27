@@ -5,44 +5,37 @@ Twiggy Genie is a full-stack agentic food-ordering platform built on **React + V
 ## 1. System Overview
 
 ```text
-┌──────────────────────────────────┐       ┌──────────────────────────────────────┐
-│  React 19 + Vite + Tailwind CSS  │       │  External MCP Clients                │
-│  (apps/web)                      │       │  Claude Desktop · Cursor · Inspector │
-└────────────────┬─────────────────┘       └──────────────────┬───────────────────┘
-                 │ REST + SSE (/api/*)                        │ Streamable HTTP (/mcp)
-                 │ Bearer JWT (sessionStorage)                │ Authorization: Bearer <JWT>
-                 ▼                                            ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│  Vercel Serverless Function (sin1) / Express App (api/index.js → apps/api)      │
-│                                                                                 │
-│  ┌──────────────────────┐    ┌───────────────────────────────────────────────┐  │
-│  │ Auth & Eval Contract │    │ StreamableHTTPServerTransport (/mcp)          │  │
-│  │ /api/auth/*          │    │ • Stateful mcp-session-id bound to userId     │  │
-│  │ /api/eval/token      │    │ • Stateless fallback on Vercel serverless     │  │
-│  └──────────┬───────────┘    └──────────────────────┬────────────────────────┘  │
-│             │ AsyncLocalStorage (authUserStore)     │                           │
-│             ▼                                       ▼                           │
-│  ┌──────────────────────┐    ┌───────────────────────────────────────────────┐  │
-│  │ Genie AI Agent       │───▶│ Shared MCP Tool Registry (8 Tools)            │  │
-│  │ @google/genai        │    │ • Zod inputSchema + outputSchema              │  │
-│  │ • Past-order memory  │    │ • Returns text JSON + structuredContent       │  │
-│  │ • Ask-vs-act policy  │    └──────────────────────┬────────────────────────┘  │
-│  │ • SSE event stream   │                           │                           │
-│  └──────────────────────┘                           ▼                           │
-│  ┌───────────────────────────────────────────────────────────────────────────┐  │
-│  │ Deterministic Commerce, Guardrail & Security Engine (commerce + security) │  │
-│  │ • 5-min in-memory catalog cache (120 restaurants, 3,000 dishes)           │  │
-│  │ • Allergen exclusions (with synonym normalization) & strict Jain rules    │  │
-│  │ • Closed-restaurant block, budget limit, & > ₹2,000 double confirmation   │  │
-│  │ • SHA-256 Cart Hash + Atomic OrderConfirmation consumption ($transaction) │  │
-│  │ • Untrusted merchant text sanitizer (prompt-injection neutralization)     │  │
-│  └───────────────────────────────────┬───────────────────────────────────────┘  │
-└──────────────────────────────────────┼──────────────────────────────────────────┘
-                                       ▼
-                     ┌───────────────────────────────────┐
-                     │  Neon PostgreSQL (ap-southeast-1) │
-                     │  Prisma ORM (rhel-openssl-3.0.x)  │
-                     └───────────────────────────────────┘
+┌───────────────────────────┐      ┌─────────────────────────────────────┐
+│  React + Vite + Tailwind  │      │  External MCP Clients               │
+│  (apps/web)               │      │  Claude Desktop · Cursor · Inspector│
+└─────────────┬─────────────┘      └──────────────────┬──────────────────┘
+              │ REST + SSE (/api/*)                   │ Streamable HTTP (/mcp)
+              ▼                                       ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│  Node.js + Express + JavaScript (apps/api)                              │
+│                                                                         │
+│  ┌─────────────────────┐    ┌────────────────────────────────────────┐  │
+│  │ Auth & Eval Token   │    │ StreamableHTTPServerTransport (/mcp)   │  │
+│  │ JWT + bcryptjs      │    │ Per-request Bearer verification        │  │
+│  └──────────┬──────────┘    └───────────────────┬────────────────────┘  │
+│             │                                   │                       │
+│             ▼                                   ▼                       │
+│  ┌─────────────────────┐    ┌────────────────────────────────────────┐  │
+│  │ Gemini Genie Agent  │───▶│ Shared MCP Tool Registry (8 Tools)     │  │
+│  │ @google/genai       │    │ Zod validation + execution tracing     │  │
+│  └─────────────────────┘    └───────────────────┬────────────────────┘  │
+│                                                 ▼                       │
+│  ┌───────────────────────────────────────────────────────────────────┐  │
+│  │ Deterministic Commerce & Security Guardrail Engine                │  │
+│  │ Diet/Jain · Allergens · Closed Store · Budget · Cryptographic     │  │
+│  │ Confirmation Tokens · Atomic $transaction Consumption             │  │
+│  └──────────────────────────────┬────────────────────────────────────┘  │
+└─────────────────────────────────┼───────────────────────────────────────┘
+                                  ▼
+                   ┌──────────────────────────────┐
+                   │ PostgreSQL + Prisma ORM      │
+                   │ 120 Restaurants · 3,000 Dish │
+                   └──────────────────────────────┘
 ```
 
 ## 2. Core Components
