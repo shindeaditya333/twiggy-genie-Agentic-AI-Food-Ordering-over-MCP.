@@ -5,22 +5,44 @@ Twiggy Genie is a full-stack agentic food-ordering platform built on **React + V
 ## 1. System Overview
 
 ```text
-  External AI Clients (Claude / Cursor)        Twiggy Web App (React + Vite)
-                 │                                          │
-       POST /mcp │ (Bearer JWT)                   REST/SSE  │ (/api/*)
-                 ▼                                          ▼
-┌───────────────────────────────────────────────────────────────────────────┐
-│  Express API (api/index.js → apps/api, hosted in Vercel sin1)             │
-│                                                                           │
-│  Auth & Eval (/api/eval/token) ─▶ AsyncLocalStorage user/profile context  │
-│  Genie Agent (@google/genai)   ─▶ 8 Shared MCP Tools (Zod input/output)   │
-│                                           │                               │
-│                                           ▼                               │
-│  Deterministic Commerce & Security Guardrail Engine                       │
-│  (Allergens · Diet/Jain · Closed Store · Budget · SHA-256 Confirmation)   │
-└───────────────────────────────────────────┬───────────────────────────────┘
-                                            ▼
-                     Neon PostgreSQL (ap-southeast-1 · Prisma)
+┌──────────────────────────────────┐       ┌──────────────────────────────────────┐
+│  React 19 + Vite + Tailwind CSS  │       │  External MCP Clients                │
+│  (apps/web)                      │       │  Claude Desktop · Cursor · Inspector │
+└────────────────┬─────────────────┘       └──────────────────┬───────────────────┘
+                 │ REST + SSE (/api/*)                        │ Streamable HTTP (/mcp)
+                 │ Bearer JWT (sessionStorage)                │ Authorization: Bearer <JWT>
+                 ▼                                            ▼
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│  Vercel Serverless Function (sin1) / Express App (api/index.js → apps/api)      │
+│                                                                                 │
+│  ┌──────────────────────┐    ┌───────────────────────────────────────────────┐  │
+│  │ Auth & Eval Contract │    │ StreamableHTTPServerTransport (/mcp)          │  │
+│  │ /api/auth/*          │    │ • Stateful mcp-session-id bound to userId     │  │
+│  │ /api/eval/token      │    │ • Stateless fallback on Vercel serverless     │  │
+│  └──────────┬───────────┘    └──────────────────────┬────────────────────────┘  │
+│             │ AsyncLocalStorage (authUserStore)     │                           │
+│             ▼                                       ▼                           │
+│  ┌──────────────────────┐    ┌───────────────────────────────────────────────┐  │
+│  │ Genie AI Agent       │───▶│ Shared MCP Tool Registry (8 Tools)            │  │
+│  │ @google/genai        │    │ • Zod inputSchema + outputSchema              │  │
+│  │ • Past-order memory  │    │ • Returns text JSON + structuredContent       │  │
+│  │ • Ask-vs-act policy  │    └──────────────────────┬────────────────────────┘  │
+│  │ • SSE event stream   │                           │                           │
+│  └──────────────────────┘                           ▼                           │
+│  ┌───────────────────────────────────────────────────────────────────────────┐  │
+│  │ Deterministic Commerce, Guardrail & Security Engine (commerce + security) │  │
+│  │ • 5-min in-memory catalog cache (120 restaurants, 3,000 dishes)           │  │
+│  │ • Allergen exclusions (with synonym normalization) & strict Jain rules    │  │
+│  │ • Closed-restaurant block, budget limit, & > ₹2,000 double confirmation   │  │
+│  │ • SHA-256 Cart Hash + Atomic OrderConfirmation consumption ($transaction) │  │
+│  │ • Untrusted merchant text sanitizer (prompt-injection neutralization)     │  │
+│  └───────────────────────────────────┬───────────────────────────────────────┘  │
+└──────────────────────────────────────┼──────────────────────────────────────────┘
+                                       ▼
+                     ┌───────────────────────────────────┐
+                     │  Neon PostgreSQL (ap-southeast-1) │
+                     │  Prisma ORM (rhel-openssl-3.0.x)  │
+                     └───────────────────────────────────┘
 ```
 
 ## 2. Core Components
