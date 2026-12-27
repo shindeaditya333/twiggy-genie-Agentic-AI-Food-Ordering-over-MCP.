@@ -10,4 +10,9 @@ eval-results/*.local.json
 prisma/dev/
 .prisma/
 .vercel/
-
+.env
+.env.local
+.env.*.local
+apps/*/.env
+apps/*/.env.*
+!.env.example
