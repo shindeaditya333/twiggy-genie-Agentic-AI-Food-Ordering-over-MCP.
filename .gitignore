@@ -16,3 +16,4 @@ prisma/dev/
 apps/*/.env
 apps/*/.env.*
 !.env.example
+.vercel
